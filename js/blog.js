@@ -34,7 +34,11 @@
       var path = img.getAttribute('src') || '';
       if (imageSrc) img.src = imageSrc(path);
       img.loading = 'lazy';
-      var alt = img.getAttribute('alt') || '';
+      // キャプション: エディタで入れた説明は title に、古い記事は alt に入っている
+      // （エディタは alt に画像の縦横比の数字を入れるので、数字だけの alt は使わない）
+      var alt = img.getAttribute('title') || img.getAttribute('alt') || '';
+      if (/^[0-9.]+$/.test(alt)) alt = '';
+      img.removeAttribute('title');
       var fig = document.createElement('figure');
       img.parentNode.insertBefore(fig, img);
       fig.appendChild(img);
