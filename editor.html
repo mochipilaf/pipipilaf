@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <link rel="icon" href="img/favicon.ico">
+  <title>記事エディタ - ぴらふのおむに</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="js/blog.js"></script>
+  <style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    background: #D4E1E8; color: #111;
+    display: flex; flex-direction: column;
+  }
+  header {
+    background: #FFFF99; border-bottom: 2px solid #333;
+    padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+  }
+  header h1 { font-size: 18px; margin: 0 8px 0 0; }
+  header label { font-size: 13px; }
+  input, select, button { font-size: 14px; padding: 4px 6px; }
+  #title { width: 34em; }
+  #date { width: 7.5em; }
+  #pid { width: 8em; }
+  button { cursor: pointer; border: 1px solid #555; background: #fff; border-radius: 4px; }
+  button.primary { background: #2a6fdb; color: #fff; border-color: #1d4f9c; font-weight: bold; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { font-size: 13px; color: #333; margin-left: auto; }
+  #status.err { color: #c00; font-weight: bold; }
+  #status.ok { color: #0a7a2f; font-weight: bold; }
+  #token-box { background: #fff; border-bottom: 1px solid #999; padding: 10px 12px; font-size: 13px; display: none; }
+  #token-box input { width: 28em; }
+  main { flex: 1; display: flex; min-height: 0; }
+  #src {
+    width: 50%; height: 100%; resize: none; border: 0; border-right: 2px solid #333;
+    padding: 12px; font-family: Consolas, "MS Gothic", monospace; font-size: 14px; line-height: 1.6;
+  }
+  /* プレビューは公開ページ（note2026.html）と同じ見た目 */
+  #preview-wrap { width: 50%; height: 100%; overflow: auto; background: black; }
+  #preview {
+    color: white; line-height: 1.8; padding: 20px; max-width: 900px; margin: auto; font-size: 100%;
+  }
+  #preview h2 { color: #FFFF77; border-left: 6px solid #888; padding-left: 10px; margin-top: 10px; }
+  #preview h3 { color: #FFFF99; border-left: 4px solid #aaa; padding-left: 8px; margin-top: 30px; }
+  #preview h4 { color: #FFFFCC; margin-top: 24px; }
+  #preview h5 { color: #FFFFCC; font-size: 100%; margin-top: 18px; }
+  #preview table { margin: 12px 0; width: 100%; border-collapse: collapse; }
+  #preview th, #preview td { border: 1px solid #666; padding: 8px; text-align: center; }
+  #preview img { max-width: 90%; height: auto; display: block; background: white; }
+  #preview figure { margin: 15px 0; }
+  #preview figcaption { font-size: 85%; color: #ccc; }
+  #preview blockquote { border-left: 4px solid #888; margin-left: 0; padding-left: 12px; color: #ddd; }
+  #preview code { background: #333; padding: 0 4px; }
+  #preview a { color: #9cf; }
+  #preview .katex-display { overflow-x: auto; overflow-y: hidden; }
+  .help { font-size: 12px; color: #444; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>記事エディタ</h1>
+    <label>記事 <select id="post"></select></label>
+    <label>日付 <input id="date" placeholder="2026/12/20"></label>
+    <label>タイトル <input id="title"></label>
+    <label title="ページ内リンク（note2026.html#ここ）に使う英数字">ID <input id="pid" placeholder="crawler"></label>
+    <button id="img-btn" title="画像を img/2026/ にアップロードして、カーソルの位置に挿入">画像を追加</button>
+    <input id="img-file" type="file" accept="image/*" multiple hidden>
+    <button id="save" class="primary">GitHub に保存</button>
+    <button id="token-toggle">設定</button>
+    <a href="note2026.html" target="_blank">公開ページ</a>
+    <span id="status"></span>
+  </header>
+
+  <div id="token-box">
+    GitHub のトークン：<input id="token" type="password" placeholder="github_pat_...">
+    <button id="token-save">このブラウザに保存</button>
+    <button id="token-clear">消す</button>
+    <div class="help">
+      fine-grained personal access token を使います（GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens）。
+      Repository access は「Only select repositories」で pipipilaf だけ、Permissions は「Contents: Read and write」だけにしてください。
+      トークンはこのブラウザの中（localStorage）にだけ保存され、GitHub 以外には送りません。
+    </div>
+  </div>
+
+  <main>
+    <textarea id="src" spellcheck="false" placeholder="ここに Markdown で書きます。見出しは ##、数式は $...$ や $$...$$、画像は「画像を追加」ボタンで入ります。"></textarea>
+    <div id="preview-wrap"><div id="preview"></div></div>
+  </main>
+
+  <script>
+  (function () {
+    var OWNER = 'mochipilaf', REPO = 'pipipilaf', BRANCH = 'main', YEAR = '2026';
+    var LIST_PATH = 'posts/' + YEAR + '.json';
+    var IMG_DIR = 'img/' + YEAR + '/';
+    var API = 'https://api.github.com/repos/' + OWNER + '/' + REPO + '/contents/';
+
+    var $ = function (id) { return document.getElementById(id); };
+    var state = { list: [], listSha: null, fileSha: null, current: -1, dirty: false, localImages: {} };
+
+    function setStatus(msg, cls) {
+      var s = $('status'); s.textContent = msg; s.className = cls || '';
+    }
+    function token() { return localStorage.getItem('pipipilaf_gh_token') || ''; }
+
+    // ---- UTF-8 と base64 ----
+    function b64encodeBytes(bytes) {
+      var bin = '', CH = 0x8000;
+      for (var i = 0; i < bytes.length; i += CH) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+      return btoa(bin);
+    }
+    function b64encodeText(text) { return b64encodeBytes(new TextEncoder().encode(text)); }
+    function b64decodeText(b64) {
+      var bin = atob(b64.replace(/\n/g, ''));
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+
+    // ---- GitHub API ----
+    async function gh(path, opts) {
+      opts = opts || {};
+      var headers = { 'Accept': 'application/vnd.github+json' };
+      if (token()) headers['Authorization'] = 'Bearer ' + token();
+      if (opts.body) headers['Content-Type'] = 'application/json';
+      var url = API + path.split('/').map(encodeURIComponent).join('/');
+      if (!opts.method) url += '?ref=' + BRANCH + '&t=' + Date.now();
+      var res = await fetch(url, { method: opts.method || 'GET', headers: headers, body: opts.body ? JSON.stringify(opts.body) : undefined, cache: 'no-store' });
+      if (res.status === 404 && !opts.method) return null;
+      if (!res.ok) {
+        var detail = '';
+        try { detail = (await res.json()).message || ''; } catch (e) {}
+        var err = new Error(res.status + ' ' + detail); err.status = res.status; throw err;
+      }
+      return res.json();
+    }
+    async function getText(path) {
+      var j = await gh(path);
+      return j ? { text: b64decodeText(j.content), sha: j.sha } : null;
+    }
+    async function putFile(path, b64, sha, message) {
+      var body = { message: message, content: b64, branch: BRANCH };
+      if (sha) body.sha = sha;
+      var j = await gh(path, { method: 'PUT', body: body });
+      return j.content.sha;
+    }
+
+    // ---- プレビュー ----
+    var timer = null;
+    function preview() {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        Blog.renderPost($('src').value, $('preview'), function (p) {
+          return state.localImages[p] || p;
+        });
+        var h = document.createElement('h2');
+        h.textContent = ($('date').value + ' ' + $('title').value).trim();
+        $('preview').insertBefore(h, $('preview').firstChild);
+      }, 250);
+    }
+    function markDirty() { state.dirty = true; preview(); }
+    ['src', 'title', 'date', 'pid'].forEach(function (id) { $(id).addEventListener('input', markDirty); });
+    window.addEventListener('beforeunload', function (e) { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+    // ---- 記事の一覧と読み込み ----
+    function today() {
+      var d = new Date();
+      return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate();
+    }
+    function fillSelect() {
+      var sel = $('post'); sel.innerHTML = '';
+      state.list.forEach(function (p, i) {
+        var o = document.createElement('option'); o.value = i; o.textContent = p.date + ' ' + p.title; sel.appendChild(o);
+      });
+      var o = document.createElement('option'); o.value = -1; o.textContent = '＋ 新しい記事'; sel.appendChild(o);
+      sel.value = state.current;
+    }
+    async function loadList() {
+      var r = await getText(LIST_PATH);
+      state.list = r ? JSON.parse(r.text) : [];
+      state.listSha = r ? r.sha : null;
+    }
+    async function openPost(i) {
+      state.current = i; state.localImages = {};
+      if (i < 0) {
+        $('date').value = today(); $('title').value = ''; $('pid').value = 'post' + Date.now().toString(36);
+        $('src').value = '## はじめに\n\n'; state.fileSha = null;
+      } else {
+        var p = state.list[i];
+        setStatus('読み込み中…');
+        var r = await getText(p.file);
+        $('date').value = p.date; $('title').value = p.title; $('pid').value = p.id;
+        $('src').value = r ? r.text : ''; state.fileSha = r ? r.sha : null;
+      }
+      state.dirty = false; fillSelect(); preview(); setStatus('');
+    }
+    $('post').addEventListener('change', async function () {
+      var i = Number(this.value);
+      if (state.dirty && !confirm('保存していない変更があります。破棄して切り替えますか？')) { this.value = state.current; return; }
+      try { await openPost(i); } catch (e) { setStatus('読み込みに失敗: ' + e.message, 'err'); }
+    });
+
+    // ---- 保存 ----
+    $('save').addEventListener('click', async function () {
+      if (!token()) { $('token-box').style.display = 'block'; setStatus('先にトークンを設定してください', 'err'); return; }
+      var title = $('title').value.trim(), date = $('date').value.trim(), id = $('pid').value.trim();
+      if (!title || !date) { setStatus('日付とタイトルを入れてください', 'err'); return; }
+      if (!/^[A-Za-z0-9_-]+$/.test(id)) { setStatus('ID は英数字と - _ だけにしてください', 'err'); return; }
+      var dup = state.list.findIndex(function (p) { return p.id === id; });
+      if (dup >= 0 && dup !== state.current) { setStatus('その ID はほかの記事で使われています', 'err'); return; }
+      this.disabled = true; setStatus('保存中…');
+      try {
+        var isNew = state.current < 0;
+        var file = isNew ? 'posts/' + YEAR + '/' + id + '.md' : state.list[state.current].file;
+        state.fileSha = await putFile(file, b64encodeText($('src').value), state.fileSha,
+          (isNew ? '記事を追加: ' : '記事を更新: ') + title);
+        // 一覧（タイトル・日付・ID）が変わったときだけ書き直す
+        await loadList();
+        var entry = { id: id, date: date, title: title, file: file };
+        var idx = state.list.findIndex(function (p) { return p.file === file; });
+        var before = JSON.stringify(state.list);
+        if (idx < 0) { state.list.unshift(entry); idx = 0; } else { state.list[idx] = entry; }
+        if (JSON.stringify(state.list) !== before) {
+          state.listSha = await putFile(LIST_PATH, b64encodeText(JSON.stringify(state.list, null, 2) + '\n'),
+            state.listSha, '記事一覧を更新: ' + title);
+        }
+        state.current = idx; state.dirty = false; fillSelect();
+        setStatus('保存しました。1〜2分で公開ページに反映されます。', 'ok');
+      } catch (e) {
+        if (e.status === 409) setStatus('ほかの場所で先に更新されています。ページを読み込み直してください。', 'err');
+        else if (e.status === 401 || e.status === 403) setStatus('トークンが使えません（' + e.message + '）。設定を確認してください。', 'err');
+        else setStatus('保存に失敗: ' + e.message, 'err');
+      } finally { this.disabled = false; }
+    });
+
+    // ---- 画像 ----
+    $('img-btn').addEventListener('click', function () {
+      if (!token()) { $('token-box').style.display = 'block'; setStatus('先にトークンを設定してください', 'err'); return; }
+      $('img-file').click();
+    });
+    $('img-file').addEventListener('change', async function () {
+      var files = Array.from(this.files); this.value = '';
+      for (var k = 0; k < files.length; k++) {
+        var f = files[k];
+        var name = f.name.replace(/\s+/g, '_').replace(/[^A-Za-z0-9._-]/g, '');
+        if (!/\.[A-Za-z0-9]+$/.test(name)) name = 'image' + Date.now() + '.' + (f.type.split('/')[1] || 'png');
+        var path = IMG_DIR + name;
+        setStatus('画像をアップロード中: ' + name);
+        try {
+          var exist = await gh(path);
+          if (exist && !confirm(name + ' はもうあります。上書きしますか？')) continue;
+          var buf = new Uint8Array(await f.arrayBuffer());
+          await putFile(path, b64encodeBytes(buf), exist ? exist.sha : null, '画像を追加: ' + name);
+          state.localImages[path] = URL.createObjectURL(f);
+          insertAtCursor('\n![' + name.replace(/\.[^.]+$/, '') + '](' + path + ')\n');
+          setStatus('画像を追加しました: ' + name + '（説明文は [ ] の中を書き換えてください）', 'ok');
+        } catch (e) { setStatus('画像のアップロードに失敗: ' + e.message, 'err'); }
+      }
+    });
+    function insertAtCursor(text) {
+      var ta = $('src'), s = ta.selectionStart, e = ta.selectionEnd;
+      ta.value = ta.value.slice(0, s) + text + ta.value.slice(e);
+      ta.selectionStart = ta.selectionEnd = s + text.length; ta.focus(); markDirty();
+    }
+    // Tab キーでインデント
+    $('src').addEventListener('keydown', function (e) {
+      if (e.key === 'Tab') { e.preventDefault(); insertAtCursor('  '); }
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); $('save').click(); }
+    });
+
+    // ---- トークン設定 ----
+    $('token-toggle').addEventListener('click', function () {
+      var b = $('token-box'); b.style.display = b.style.display === 'block' ? 'none' : 'block';
+    });
+    $('token-save').addEventListener('click', function () {
+      var t = $('token').value.trim(); if (!t) return;
+      localStorage.setItem('pipipilaf_gh_token', t); $('token').value = '';
+      $('token-box').style.display = 'none'; setStatus('トークンを保存しました', 'ok');
+    });
+    $('token-clear').addEventListener('click', function () {
+      localStorage.removeItem('pipipilaf_gh_token'); setStatus('トークンを消しました');
+    });
+
+    // ---- はじめ ----
+    (async function () {
+      if (!token()) $('token-box').style.display = 'block';
+      try {
+        setStatus('記事の一覧を読み込み中…');
+        await loadList();
+        await openPost(state.list.length ? 0 : -1);
+      } catch (e) { setStatus('読み込みに失敗: ' + e.message, 'err'); }
+    })();
+  })();
+  </script>
+</body>
+</html>
