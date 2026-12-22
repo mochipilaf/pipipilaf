@@ -54,6 +54,7 @@
         p.remove();
       }
     });
+    embedXPosts(el);
     if (window.renderMathInElement) {
       renderMathInElement(el, {
         delimiters: [
@@ -62,6 +63,37 @@
         ],
         throwOnError: false
       });
+    }
+  }
+
+  // X（Twitter）の投稿の URL だけの段落を、埋め込み（動画も再生できる）に変える。
+  var X_URL = /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]+)\/status(?:es)?\/(\d+)\S*$/;
+  function embedXPosts(el) {
+    var found = false;
+    el.querySelectorAll('p').forEach(function (p) {
+      var text = p.textContent.trim();
+      var a = p.querySelector('a');
+      var m = text.match(X_URL) || (a && p.children.length === 1 && text === a.textContent.trim() && (a.getAttribute('href') || '').match(X_URL));
+      if (!m) return;
+      var bq = document.createElement('blockquote');
+      bq.className = 'twitter-tweet';
+      bq.setAttribute('data-media-max-width', '560');
+      bq.setAttribute('data-theme', 'dark');
+      bq.setAttribute('data-lang', 'ja');
+      var link = document.createElement('a');
+      link.href = 'https://twitter.com/' + m[1] + '/status/' + m[2];
+      link.textContent = 'X の投稿を見る';
+      bq.appendChild(link);
+      p.parentNode.replaceChild(bq, p);
+      found = true;
+    });
+    if (!found) return;
+    if (window.twttr && window.twttr.widgets) { window.twttr.widgets.load(el); return; }
+    if (!document.getElementById('twitter-wjs')) {
+      var s = document.createElement('script');
+      s.id = 'twitter-wjs'; s.async = true; s.charset = 'utf-8';
+      s.src = 'https://platform.twitter.com/widgets.js';
+      document.head.appendChild(s);
     }
   }
 
