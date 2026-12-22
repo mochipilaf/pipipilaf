@@ -56,6 +56,9 @@
     <label>日付 <input id="date" placeholder="2026/12/20"></label>
     <label>タイトル <input id="title"></label>
     <label title="ページ内リンク（note2026.html#ここ）に使う英数字">ID <input id="pid" placeholder="crawler"></label>
+    <button id="photo" title="写真フォルダ・カメラ・ファイルから画像を入れる（コピーした画像の貼り付けもできます）">📷 写真</button>
+    <input id="photo-input" type="file" accept="image/*" multiple hidden>
+    <button id="xpost" title="X（Twitter）の投稿の URL を入れると、公開ページで動画ごと表示されます">𝕏 動画・投稿</button>
     <button id="mode" title="Markdown の文字で直接編集する画面と切り替え">Markdown 表示</button>
     <button id="save" class="primary">GitHub に保存</button>
     <button id="token-toggle">設定</button>
@@ -153,7 +156,7 @@
       $('editor').innerHTML = '';
       var Crepe = MilkdownCrepe.Crepe;
       var imageConf = {
-        onUpload: uploadImage,
+        onUpload: async function (f) { return uploadImage(await prepareImage(f)); },
         proxyDomURL: function (url) { return state.localImages[url] || url; },
         blockCaptionPlaceholderText: '図の説明（キャプション）',
         blockUploadPlaceholderText: 'または画像の URL を貼る',
@@ -268,7 +271,7 @@
     });
 
     // ---- 画像（エディタの画像ブロックから呼ばれる） ----
-    async function uploadImage(f) {
+    async function uploadImage(f, quiet) {
       if (!token()) { $('token-box').style.display = 'block'; setStatus('先にトークンを設定してください', 'err'); throw new Error('no token'); }
       var name = f.name.replace(/\s+/g, '_').replace(/[^A-Za-z0-9._-]/g, '');
       if (!/^[^.].*\.[A-Za-z0-9]+$/.test(name)) name = 'image' + Date.now() + '.' + ((f.type.split('/')[1] || 'png').replace('jpeg', 'jpg'));
@@ -276,6 +279,7 @@
       setStatus('画像をアップロード中: ' + name);
       try {
         var exist = await gh(path);
+        if (exist && quiet) { path = IMG_DIR + Date.now() + '_' + name; exist = null; }
         if (exist) {
           if (!confirm(name + ' はもうあります。上書きしますか？（キャンセルすると別の名前で保存します）')) {
             path = IMG_DIR + Date.now() + '_' + name; exist = null;
@@ -288,6 +292,80 @@
         return path;
       } catch (e) { setStatus('画像のアップロードに失敗: ' + e.message, 'err'); throw e; }
     }
+
+    // ---- 写真の縮小（iPhone の写真は大きいので長い辺 1600px の JPEG にする） ----
+    var MAX_SIDE = 1600;
+    function stamp() {
+      var d = new Date(), z = function (n) { return (n < 10 ? '0' : '') + n; };
+      return d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '_' + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds());
+    }
+    var photoCount = 0;
+    async function prepareImage(f) {
+      // GIF（アニメ）と SVG はそのまま
+      if (/gif|svg/.test(f.type)) return f;
+      var url = URL.createObjectURL(f);
+      try {
+        var img = await new Promise(function (ok, ng) {
+          var im = new Image(); im.onload = function () { ok(im); }; im.onerror = function () { ng(new Error('画像を読めません')); }; im.src = url;
+        });
+        var base = (f.name || '').replace(/\.[^.]*$/, '');
+        // iPhone の写真名（IMG_1234 など）以外や、貼り付けの「image」は日時の名前にする
+        if (!/^[A-Za-z0-9_-]+$/.test(base) || /^image$/i.test(base)) base = 'photo_' + stamp() + '_' + (++photoCount);
+        var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, MAX_SIDE / Math.max(w, h));
+        // 小さい PNG（図など）はそのまま
+        if (k === 1 && f.type === 'image/png' && f.size < 1500000) return new File([f], base + '.png', { type: 'image/png' });
+        var c = document.createElement('canvas');
+        c.width = Math.round(w * k); c.height = Math.round(h * k);
+        var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(img, 0, 0, c.width, c.height);
+        var blob = await new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', 0.85); });
+        return new File([blob], base + '.jpg', { type: 'image/jpeg' });
+      } finally { URL.revokeObjectURL(url); }
+    }
+
+    // ---- カーソルの位置に Markdown を入れる ----
+    function insertMarkdown(md) {
+      if (sourceMode) {
+        var ta = $('src'), s = ta.selectionStart, e = ta.selectionEnd;
+        ta.value = ta.value.slice(0, s) + md + ta.value.slice(e);
+        ta.selectionStart = ta.selectionEnd = s + md.length;
+      } else {
+        crepe.editor.action(MilkdownCrepe.insert(md));
+      }
+      markDirty();
+    }
+    async function addPhotos(files) {
+      files = Array.prototype.filter.call(files, function (f) { return /^image\//.test(f.type); });
+      for (var i = 0; i < files.length; i++) {
+        var f = await prepareImage(files[i]);
+        var path = await uploadImage(f, true);
+        insertMarkdown('\n\n![](' + path + ')\n\n');
+      }
+    }
+    $('photo').addEventListener('click', function () { $('photo-input').click(); });
+    $('photo-input').addEventListener('change', async function () {
+      var files = Array.prototype.slice.call(this.files); this.value = '';
+      try { await addPhotos(files); } catch (e) { /* uploadImage が表示済み */ }
+    });
+    // コピーした画像の貼り付け（iPhone の写真アプリで「コピー」→ ここで「ペースト」）
+    function onPaste(e) {
+      var files = e.clipboardData && e.clipboardData.files;
+      if (!files || !Array.prototype.some.call(files, function (f) { return /^image\//.test(f.type); })) return;
+      e.preventDefault(); e.stopPropagation();
+      addPhotos(files).catch(function () {});
+    }
+    $('editor').addEventListener('paste', onPaste, true);
+    $('src').addEventListener('paste', onPaste, true);
+
+    // ---- X（Twitter）の投稿 ----
+    $('xpost').addEventListener('click', function () {
+      var u = prompt('X（Twitter）の投稿の URL を貼ってください\n（投稿の「共有」→「リンクをコピー」で取れます）');
+      if (!u) return;
+      var m = u.trim().match(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]+)\/status(?:es)?\/(\d+)/);
+      if (!m) { setStatus('X の投稿の URL ではないようです（https://x.com/名前/status/数字 の形）', 'err'); return; }
+      insertMarkdown('\n\nhttps://x.com/' + m[1] + '/status/' + m[2] + '\n\n');
+      setStatus('X の投稿を入れました。エディタでは URL のままですが、公開ページでは動画ごと表示されます。', 'ok');
+    });
 
     // ---- トークン設定 ----
     $('token-toggle').addEventListener('click', function () {
