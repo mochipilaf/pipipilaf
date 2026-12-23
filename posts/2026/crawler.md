@@ -90,7 +90,7 @@ Fusion360とMPUで連携させておけば、チャットで指示するだけ�
 
 <br />
 
-##
+<br />
 
 ---
 
@@ -182,7 +182,9 @@ $$
 
 <br />
 
-![1.00](img/2026/IMG_8231.jpg)
+![1.00](img/2026/IMG_8231_rmxzxx8sf.jpg)
+
+![1.00](img/2026/IMG_8226_rmxzxzzoq.jpg)
 
 ![歯車で反転させる案](img/2026/gear_flip_v28.png)
 
