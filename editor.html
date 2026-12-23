@@ -37,6 +37,8 @@
   #token-box input { width: 28em; }
   main { flex: 1; min-height: 0; overflow: auto; background: black; }
   #page { max-width: 960px; margin: auto; padding: 10px 20px 60px; }
+  #imgbar { position: absolute; display: none; z-index: 50; background: #FFFF99; border: 1px solid #333; border-radius: 6px; padding: 4px; gap: 4px; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+  #imgbar button { font-size: 15px; padding: 6px 10px; }
   #page-title { color: #FFFF77; border-left: 6px solid #888; padding-left: 10px; font-size: 1.5em; margin: 16px 0 0; }
   /* エディタの見た目を公開ページに寄せる */
   #editor .milkdown { --crepe-color-background: #000; --crepe-color-surface: #111; --crepe-color-on-background: #fff; --crepe-color-on-surface: #eee; }
@@ -78,7 +80,8 @@
   </div>
 
   <main>
-    <div id="page">
+    <div id="page" style="position: relative;">
+      <div id="imgbar"><button id="rot-l" title="左に90°回す">↺ 左に90°</button><button id="rot-r" title="右に90°回す">↻ 右に90°</button></div>
       <div id="page-title"></div>
       <div id="editor"></div>
       <textarea id="src" spellcheck="false"></textarea>
@@ -366,6 +369,66 @@
       insertMarkdown('\n\nhttps://x.com/' + m[1] + '/status/' + m[2] + '\n\n');
       setStatus('X の投稿を入れました。エディタでは URL のままですが、公開ページでは動画ごと表示されます。', 'ok');
     });
+
+    // ---- 画像の回転（エディタの画像をタップ → 回転ボタン） ----
+    var barPath = null;
+    function pathOfImg(img) {
+      var src = img.getAttribute('src') || '';
+      for (var k in state.localImages) if (state.localImages[k] === src) return k;
+      return src;
+    }
+    function hideBar() { $('imgbar').style.display = 'none'; barPath = null; }
+    $('editor').addEventListener('click', function (e) {
+      var img = e.target.closest && e.target.closest('img');
+      if (!img || !$('editor').contains(img)) { hideBar(); return; }
+      var path = pathOfImg(img);
+      if (!/^img\//.test(path)) { hideBar(); return; }
+      barPath = path;
+      var r = img.getBoundingClientRect(), pr = $('page').getBoundingClientRect(), bar = $('imgbar');
+      bar.style.display = 'flex';
+      bar.style.left = Math.max(0, r.left - pr.left + 8) + 'px';
+      bar.style.top = Math.max(0, r.top - pr.top + 8) + 'px';
+    });
+    async function rotateImage(path, deg) {
+      if (/\.gif$/i.test(path)) { setStatus('GIF は回転できません（動きが消えるため）', 'err'); return; }
+      var src = state.localImages[path] || path;
+      var img = await new Promise(function (ok, ng) {
+        var im = new Image(); im.onload = function () { ok(im); }; im.onerror = function () { ng(new Error('画像を読めません')); };
+        im.src = src + (state.localImages[path] ? '' : (src.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now());
+      });
+      var w = img.naturalWidth, h = img.naturalHeight, c = document.createElement('canvas');
+      c.width = h; c.height = w;
+      var g = c.getContext('2d');
+      var png = /\.png$/i.test(path);
+      if (!png) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
+      g.translate(c.width / 2, c.height / 2); g.rotate(deg * Math.PI / 180); g.drawImage(img, -w / 2, -h / 2);
+      var blob = await new Promise(function (ok) { c.toBlob(ok, png ? 'image/png' : 'image/jpeg', 0.9); });
+      // 公開ページの古い画像が残らないよう、別の名前で保存して記事の中の名前を差し替える
+      var file = path.split('/').pop(), base = file.replace(/\.[^.]*$/, '').replace(/_r[0-9a-z]+$/, '');
+      var name = base + '_r' + Date.now().toString(36) + (png ? '.png' : '.jpg');
+      var newPath = await uploadImage(new File([blob], name, { type: png ? 'image/png' : 'image/jpeg' }), true);
+      var md = currentMarkdown();
+      md = md.split('](' + path).join('](' + newPath);
+      if (sourceMode) { $('src').value = md; }
+      else {
+        var y = document.querySelector('main').scrollTop, wasDirty = state.dirty;
+        await makeEditor(md); state.dirty = wasDirty;
+        document.querySelector('main').scrollTop = y;
+      }
+      markDirty();
+      setStatus('画像を回しました。「GitHub に保存」で記事に反映されます。', 'ok');
+    }
+    function onRotate(deg) {
+      return async function () {
+        var p = barPath; hideBar(); if (!p) return;
+        var btns = [$('rot-l'), $('rot-r')]; btns.forEach(function (b) { b.disabled = true; });
+        try { await rotateImage(p, deg); } catch (e) { setStatus('回転に失敗: ' + e.message, 'err'); }
+        finally { btns.forEach(function (b) { b.disabled = false; }); }
+      };
+    }
+    $('rot-l').addEventListener('click', onRotate(-90));
+    $('rot-r').addEventListener('click', onRotate(90));
+    document.querySelector('main').addEventListener('scroll', hideBar);
 
     // ---- トークン設定 ----
     $('token-toggle').addEventListener('click', function () {
