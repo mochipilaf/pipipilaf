@@ -24,7 +24,12 @@
   header h1 { font-size: 18px; margin: 0 8px 0 0; }
   header label { font-size: 13px; }
   input, select, button { font-size: 14px; padding: 4px 6px; }
-  #title { width: 34em; }
+  #title { width: 34em; max-width: 100%; }
+  #fold { margin-left: auto; }
+  body.folded header > :not(.keep) { display: none; }
+  body.folded header { padding: 4px 8px; }
+  body.folded #status { margin-left: 0; flex-basis: 100%; }
+  body.folded #status:empty { display: none; }
   #date { width: 7.5em; }
   #pid { width: 8em; }
   button { cursor: pointer; border: 1px solid #555; background: #fff; border-radius: 4px; }
@@ -58,14 +63,15 @@
     <label>日付 <input id="date" placeholder="2026/12/20"></label>
     <label>タイトル <input id="title"></label>
     <label title="ページ内リンク（note2026.html#ここ）に使う英数字">ID <input id="pid" placeholder="crawler"></label>
-    <button id="photo" title="写真フォルダ・カメラ・ファイルから画像を入れる（コピーした画像の貼り付けもできます）">📷 写真</button>
+    <button id="photo" class="keep" title="写真フォルダ・カメラ・ファイルから画像を入れる（コピーした画像の貼り付けもできます）">📷 写真</button>
     <input id="photo-input" type="file" accept="image/*" multiple hidden>
-    <button id="xpost" title="X（Twitter）の投稿の URL を入れると、公開ページで動画ごと表示されます">𝕏 動画・投稿</button>
+    <button id="xpost" class="keep" title="X（Twitter）の投稿の URL を入れると、公開ページで動画ごと表示されます">𝕏 動画・投稿</button>
     <button id="mode" title="Markdown の文字で直接編集する画面と切り替え">Markdown 表示</button>
-    <button id="save" class="primary">GitHub に保存</button>
+    <button id="save" class="primary keep">GitHub に保存</button>
     <button id="token-toggle">設定</button>
     <a href="note2026.html" target="_blank">公開ページ</a>
-    <span id="status"></span>
+    <span id="status" class="keep"></span>
+    <button id="fold" class="keep" title="上の黄色い欄をたたむ／広げる">▲ たたむ</button>
   </header>
 
   <div id="token-box">
@@ -378,17 +384,24 @@
       return src;
     }
     function hideBar() { $('imgbar').style.display = 'none'; barPath = null; }
-    $('editor').addEventListener('click', function (e) {
+    // iPhone ではタップした瞬間に画像が選ばれて描き直され、click が画像に届かないので、
+    // 指を置いた所（pointerdown）と離した所（pointerup）で判定する
+    var downInfo = null;
+    $('editor').addEventListener('pointerdown', function (e) {
       var img = e.target.closest && e.target.closest('img');
-      if (!img || !$('editor').contains(img)) { hideBar(); return; }
-      var path = pathOfImg(img);
-      if (!/^img\//.test(path)) { hideBar(); return; }
-      barPath = path;
-      var r = img.getBoundingClientRect(), pr = $('page').getBoundingClientRect(), bar = $('imgbar');
-      bar.style.display = 'flex';
+      downInfo = { x: e.clientX, y: e.clientY, img: img, path: img ? pathOfImg(img) : null, rect: img ? img.getBoundingClientRect() : null };
+    }, true);
+    $('editor').addEventListener('pointerup', function (e) {
+      var d = downInfo; downInfo = null;
+      if (!d) return;
+      if (Math.abs(e.clientX - d.x) > 10 || Math.abs(e.clientY - d.y) > 10) return;   // スクロールは無視
+      if (!d.img || !/^img\//.test(d.path)) { hideBar(); return; }
+      barPath = d.path;
+      var r = d.rect, pr = $('page').getBoundingClientRect(), bar = $('imgbar');
+      bar.style.display = 'flex'; shownAt = Date.now();
       bar.style.left = Math.max(0, r.left - pr.left + 8) + 'px';
       bar.style.top = Math.max(0, r.top - pr.top + 8) + 'px';
-    });
+    }, true);
     async function rotateImage(path, deg) {
       if (/\.gif$/i.test(path)) { setStatus('GIF は回転できません（動きが消えるため）', 'err'); return; }
       var src = state.localImages[path] || path;
@@ -428,7 +441,18 @@
     }
     $('rot-l').addEventListener('click', onRotate(-90));
     $('rot-r').addEventListener('click', onRotate(90));
-    document.querySelector('main').addEventListener('scroll', hideBar);
+    // 画像を選んだときの自動スクロールでは消さない
+    var shownAt = 0;
+    document.querySelector('main').addEventListener('scroll', function () { if (Date.now() - shownAt > 600) hideBar(); });
+
+    // ---- 上の黄色い欄をたたむ ----
+    function setFold(on) {
+      document.body.classList.toggle('folded', on);
+      $('fold').textContent = on ? '▼ 開く' : '▲ たたむ';
+      localStorage.setItem('pipipilaf_editor_folded', on ? '1' : '');
+    }
+    $('fold').addEventListener('click', function () { setFold(!document.body.classList.contains('folded')); });
+    setFold(!!localStorage.getItem('pipipilaf_editor_folded'));
 
     // ---- トークン設定 ----
     $('token-toggle').addEventListener('click', function () {
