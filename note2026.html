@@ -78,6 +78,11 @@
   h5 { color: #FFFFCC; font-size: 100%; margin-top: 18px; }
     #posts h2 { scroll-margin-top: 10px; }
   .loading { color: #aaa; }
+  .toc { border: 1px solid #888; border-radius: 6px; padding: 8px 16px; margin: 12px 0 24px; display: inline-block; }
+  .toc-title { color: #FFFF99; font-weight: bold; }
+  .toc ol { margin: 6px 0 0; padding-left: 1.2em; list-style: none; }
+  .toc li { margin: 4px 0; }
+  #posts h3 { scroll-margin-top: 10px; }
   </style>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
@@ -125,6 +130,9 @@
         box.appendChild(h); box.appendChild(body);
         var md = await (await fetch(p.file + bust, { cache: 'no-store' })).text();
         Blog.renderPost(md, body);
+        // 章（## の見出し）の目次をタイトルの下に作る
+        var toc = Blog.buildToc(body, p.id);
+        if (toc) box.insertBefore(toc, body);
       }
       if (location.hash) {
         var t = document.getElementById(location.hash.slice(1));
