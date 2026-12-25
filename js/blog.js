@@ -97,5 +97,33 @@
     }
   }
 
-  window.Blog = { markdownToHtml: markdownToHtml, renderPost: renderPost };
+  // 本文の章見出し（Markdown の ##、表示では h3）に id を付け、目次の要素を返す。
+  function buildToc(el, prefix) {
+    var hs = el.querySelectorAll('h3');
+    if (!hs.length) return null;
+    var box = document.createElement('nav');
+    box.className = 'toc';
+    var title = document.createElement('div');
+    title.className = 'toc-title';
+    title.textContent = '目次';
+    box.appendChild(title);
+    var ol = document.createElement('ol');
+    hs.forEach(function (h, i) {
+      var c = h.cloneNode(true);
+      c.querySelectorAll('.katex-mathml').forEach(function (m) { m.remove(); });
+      var text = c.textContent.trim();
+      if (!text) return;
+      h.id = prefix + '-' + (i + 1);
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + h.id;
+      a.textContent = text;
+      li.appendChild(a);
+      ol.appendChild(li);
+    });
+    box.appendChild(ol);
+    return box;
+  }
+
+  window.Blog = { markdownToHtml: markdownToHtml, renderPost: renderPost, buildToc: buildToc };
 })();
